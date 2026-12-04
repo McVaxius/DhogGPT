@@ -1,3 +1,7 @@
+## 2026-12-04 - DTR commands (2.0.0.20)
+
+- **Added DTR commands.** Use `/dhoggpt dtron` or `/dhoggpt dtroff` to show or hide this plugin's server info bar entry.
+
 2026-11-28 - 2.0.0.18 - On-demand glyph coverage
 
 - Build font coverage data when a window opens and release it when the last window closes. Status labels remain translated.
