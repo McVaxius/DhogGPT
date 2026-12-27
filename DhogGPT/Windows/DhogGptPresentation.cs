@@ -25,8 +25,8 @@ internal static class DhogGptPresentation
     internal static bool Compact { get; set; }
     internal static float Gap => Compact ? 8 : 14;
     internal static float ActionHeight => Compact ? 42 : 46;
-    internal static float UltraFieldHeight => Compact ? 44 : 52;
-    internal static float UltraTabHeight => Compact ? 40 : 46;
+    internal static float UltraTabHeight => Compact ? 24 : 26;
+    internal static float UltraComposerHeight => Compact ? 25 : 27;
     internal static MaterialTheme UltraTheme { get; private set; } = null!;
     internal static readonly float[] FontSizes = [12,12,24,10,9,15,12];
     internal static readonly MaterialFontWeight[] FontWeights =

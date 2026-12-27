@@ -413,4 +413,10 @@
   <data name="Light colour 3" xml:space="preserve"><value>Цвет света 3</value></data>
   <data name="Highlight contrast" xml:space="preserve"><value>Контраст выделения</value></data>
   <data name="Makes controls and selection states more distinct." xml:space="preserve"><value>Делает элементы управления и состояния выделения более заметными.</value></data>
+  <data name="More" xml:space="preserve"><value>Ещё</value></data>
+  <data name="Status details" xml:space="preserve"><value>Подробности состояния</value></data>
+  <data name="Ultra Compact" xml:space="preserve"><value>Ультракомпактный</value></data>
+  <data name="Language" xml:space="preserve"><value>Язык</value></data>
+  <data name="{0} queued" xml:space="preserve"><value>В очереди: {0}</value></data>
+  <data name="Regular" xml:space="preserve"><value>Обычный</value></data>
 </root>

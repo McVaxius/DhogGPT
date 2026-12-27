@@ -35,6 +35,13 @@ public sealed class MainWindow : Window, IDisposable
     private const string MainWindowTitle = "###DhogGPTMain";
     private static readonly string CurrentVersion = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "0.0.0.0";
     private static readonly string VersionedTitle = $"DhogGPT v{CurrentVersion}";
+    private static readonly Vector2 RegularDefaultSize = new(682, 344);
+    private static readonly Vector2 RegularMinimumSize = new(490, 310);
+    private static readonly Vector2 UltraDefaultSize = new(682, 288);
+    private static readonly Vector2 UltraMinimumSize = new(460, 264);
+
+    private string DisplayTitle => VersionedTitle + (isMasterWindow ? "" : " ? " + windowBadge)
+        + " ? " + UiText.T(IsUltraCompactMode() ? "Ultra Compact" : "Regular");
 
     private readonly Plugin plugin;
     private readonly LanguageRegistryService languageRegistry;
@@ -157,10 +164,10 @@ public sealed class MainWindow : Window, IDisposable
 
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(720f, 520f),
+            MinimumSize = GetMinimumWindowSize(),
             MaximumSize = new Vector2(1400f, 1000f),
         };
-        Size = new Vector2(960f, 700f);
+        Size = GetPreferredWindowSize();
         SizeCondition = ImGuiCond.FirstUseEver;
         Flags |= ImGuiWindowFlags.HorizontalScrollbar;
     }
@@ -197,17 +204,11 @@ public sealed class MainWindow : Window, IDisposable
 
         lockTitleBarButton.Icon = plugin.Configuration.LockMainWindowPosition ? FontAwesomeIcon.Lock : FontAwesomeIcon.LockOpen;
 
-        SizeConstraints = IsUltraCompactMode()
-            ? new WindowSizeConstraints
-            {
-                MinimumSize = new Vector2(460f, 300f),
-                MaximumSize = new Vector2(1400f, 1000f),
-            }
-            : new WindowSizeConstraints
-            {
-                MinimumSize = new Vector2(720f, 520f),
-                MaximumSize = new Vector2(1400f, 1000f),
-            };
+        SizeConstraints = new WindowSizeConstraints
+        {
+            MinimumSize = GetMinimumWindowSize(),
+            MaximumSize = new Vector2(1400f, 1000f),
+        };
 
         ApplyPendingViewportPlacement();
 
@@ -217,7 +218,7 @@ public sealed class MainWindow : Window, IDisposable
             requestWindowFocus = false;
         }
 
-        UiGui.ReserveTitleSpace(this, VersionedTitle, IsUltraCompactMode() ? 460 : 720);
+        UiGui.ReserveTitleSpace(this, DisplayTitle, GetMinimumWindowSize().X);
         if (plugin.Configuration.UiStylingEnabled) windowMotion.Prepare(this, reducedMotion: false, roundedCorners: true);
         movementLock.Apply(this, plugin.Configuration.UiWindowsLocked);
         if (MaterialTheme.Current.IsGlassmorphism || MaterialTheme.Current.IsSpatial || MaterialTheme.Current.IsCyberpunk || plugin.BackgroundRequested)
@@ -232,7 +233,7 @@ public sealed class MainWindow : Window, IDisposable
         movementLock.Restore(this);
         if (materialBackdropPending) { ImGui.PopStyleColor(); materialBackdropPending = false; }
         windowMotion.Restore(this);
-        UiGui.PaintTitleWithImageAndStatus(this, VersionedTitle, status: plugin.TitlebarStatus);
+        UiGui.PaintTitleWithImageAndStatus(this, DisplayTitle, status: plugin.TitlebarStatus);
         plugin.DrawAppearanceTitleBarPopups(this, windowOpacity);
         plugin.ApplyWindowOpacity(windowOpacity, WindowName);
     }
@@ -272,33 +273,29 @@ public sealed class MainWindow : Window, IDisposable
 
         using var regularBodyBackground = new MaterialStyleScope();
         if (material) regularBodyBackground.Color(ImGuiCol.ChildBg, Vector4.Zero);
-        DrawHeader();
+        var status = sessionHealth.GetSnapshot();
+        DrawHeader(status);
         ImGui.Separator();
 
         var uiRoot = ImGui.GetID("");
-        if (ImGui.BeginChild("##DhogGptRegularBody",Vector2.Zero,false,ImGuiWindowFlags.HorizontalScrollbar))
+        var bodyVisible = ImGui.BeginChild("##DhogGptRegularBody", Vector2.Zero, false);
+        try
         {
-            ImGuiP.PushOverrideID(uiRoot);
-            try
+            if (bodyVisible)
             {
-                DrawStatusPanel();
-                ImGui.SetCursorPosY(ImGui.GetCursorPosY()+(DhogGptPresentation.Compact?6:2)*MaterialTheme.Metrics.Scale);
-                if(MaterialTheme.Current.IsLcars && ImGui.GetContentRegionAvail().X>=920*MaterialTheme.Metrics.Scale
-                    && ImGui.BeginTable("##DhogGptTranslatorLayout",2,ImGuiTableFlags.SizingStretchProp|ImGuiTableFlags.NoSavedSettings))
+                ImGuiP.PushOverrideID(uiRoot);
+                try
                 {
-                    ImGui.TableSetupColumn("##Composer",ImGuiTableColumnFlags.WidthStretch,3);
-                    ImGui.TableSetupColumn("##Preview",ImGuiTableColumnFlags.WidthStretch,2);
-                    ImGui.TableNextColumn();ImGuiP.PushOverrideID(uiRoot);
-                    try { DrawComposer(includePreview:false); } finally { ImGui.PopID(); }
-                    ImGui.TableNextColumn();ImGuiP.PushOverrideID(uiRoot);
-                    try { DrawPreview(); } finally { ImGui.PopID(); }
-                    ImGui.EndTable();
+                    HandlePendingPopups();
+                    DrawOutgoingRoute();
+                    DrawComposer(uiRoot);
+                    if (UiGui.CollapsingHeader("Status details")) DrawStatusPanel(status);
+                    if (isMasterWindow) DrawDirectMessageCreationPopup();
                 }
-                else DrawComposer();
+                finally { ImGui.PopID(); }
             }
-            finally { ImGui.PopID(); }
         }
-        ImGui.EndChild();
+        finally { ImGui.EndChild(); }
         UpdateHoveredConversationItemState();
         UpdateWindowOpacityState();
         TrackWindowPosition();
@@ -310,41 +307,93 @@ public sealed class MainWindow : Window, IDisposable
         if (!plugin.IsUltraCompactModeConfigured()) plugin.SetUltraCompactMode(true);
     }
 
-    private void DrawHeader()
+    private void DrawHeader(SessionHealthService.SessionHealthSnapshot status)
     {
-        var configuration=plugin.Configuration;
-        var ultra=IsUltraCompactMode();
-        using var headerSpacing=new MaterialStyleScope();
-        headerSpacing.Style(ImGuiStyleVar.ItemSpacing,new Vector2(ImGui.GetStyle().ItemSpacing.X,(DhogGptPresentation.Compact?7:5)*MaterialTheme.Metrics.Scale));
-        DhogGptPresentation.Brand(ultra);
-        DhogGptPresentation.SameLineIfFits(MaterialText.Measure(windowBadge).X);
-        MaterialText.TextDisabled(windowBadge);
-        if(ultra)return;
-        if(UiGui.Button("Guide",icon:MaterialIcon.Book))plugin.OpenFirstUseGuide();
-        Next("Settings");if(UiGui.Button("Settings",icon:MaterialIcon.Settings))plugin.ToggleConfigUi();
-        Next("Status to chat");if(UiGui.Button("Status to chat",icon:MaterialIcon.Chat))plugin.PrintStatus("DhogGPT is loaded and ready.");
-        // Ko-fi and Discord originally lived within this native header table's ID scope.
-        var supportRoot=ImGui.GetID("DhogGPTHeaderTop");
-        Next("Ko-fi");ImGuiP.PushOverrideID(supportRoot);
-        if(UiGui.Button("Ko-fi",icon:MaterialIcon.Heart))Process.Start(new ProcessStartInfo { FileName=Plugin.SupportUrl,UseShellExecute=true });
-        ImGui.PopID();
-        Next("Discord");ImGuiP.PushOverrideID(supportRoot);
-        if(UiGui.Button("Discord",icon:MaterialIcon.Group))Process.Start(new ProcessStartInfo { FileName=Plugin.DiscordUrl,UseShellExecute=true });
-        ImGui.PopID();
-        Next("Enabled");
-        var enabled=configuration.PluginEnabled;
-        if(UiGui.Checkbox("Enabled",ref enabled))plugin.SetPluginEnabled(enabled);
-        Next("DTR Bar");
-        var dtrEnabled=configuration.DtrBarEnabled;
-        if(UiGui.Checkbox("DTR Bar",ref dtrEnabled)) { configuration.DtrBarEnabled=dtrEnabled;configuration.Save();plugin.UpdateDtrBar(); }
-        Next("Turn on ultra compact");
-        if(UiGui.Button("Turn on ultra compact"))TurnOnUltraCompactFromUi();
-        if(ImGui.IsItemHovered())UiGui.SetTooltip("Switch from regular mode to ultra compact mode.");
-        var krangle=configuration.KrangleChatNames?"Krangle Names: On":"Krangle Names: Off";
-        Next(krangle);
-        if(UiGui.Button(krangle)) { configuration.KrangleChatNames=!configuration.KrangleChatNames;configuration.Save(); }
-        void Next(string label)=>DhogGptPresentation.SameLineIfFits(MaterialText.Measure(UiText.T(label)).X+ImGui.GetStyle().FramePadding.X*2+ImGui.GetFrameHeight());
+        var configuration = plugin.Configuration;
+        var scale = MaterialTheme.Metrics.Scale;
+        using var controls = MaterialControls.Push(MaterialControlContext.Dense);
+        using var style = new MaterialStyleScope();
+        style.Style(ImGuiStyleVar.ItemSpacing, new Vector2(6, 5) * scale);
+        style.Style(ImGuiStyleVar.FramePadding, new Vector2(8 * scale, Math.Max(0, (26 * scale - ImGui.GetFontSize()) * .5f)));
+        var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        var enabled = configuration.PluginEnabled;
+        if (UiGui.Checkbox("Enabled", ref enabled)) plugin.SetPluginEnabled(enabled);
+        DhogGptPresentation.SameLineIfFits(ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X + MaterialText.Measure(UiText.T("DTR Bar")).X);
+        var dtrEnabled = configuration.DtrBarEnabled;
+        if (UiGui.Checkbox("DTR Bar", ref dtrEnabled))
+        {
+            configuration.DtrBarEnabled = dtrEnabled;
+            configuration.Save();
+            plugin.UpdateDtrBar();
+        }
+
+        DhogGptPresentation.SameLineIfFits(ButtonWidth(UiText.T("Settings")));
+        if (UiGui.Button("Settings")) plugin.ToggleConfigUi();
+        var ultra = UiText.T("Ultra Compact");
+        DhogGptPresentation.SameLineIfFits(ButtonWidth(ultra));
+        if (UiGui.Button("Turn on ultra compact", display: ultra)) TurnOnUltraCompactFromUi();
+        if (ImGui.IsItemHovered()) UiGui.SetTooltip("Switch from regular mode to ultra compact mode.");
+        DhogGptPresentation.SameLineIfFits(ButtonWidth(UiText.T("More")));
+        if (UiGui.Button("More"))
+        {
+            ImGui.OpenPopup("##DhogGPTMore");
+            ImGui.SetNextWindowPos(new Vector2(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y), ImGuiCond.Appearing);
+        }
+
+        var latency = status.LastLatency > TimeSpan.Zero ? UiText.F("{0:F0} ms", status.LastLatency.TotalMilliseconds) : "?";
+        var summary = UiText.F("{0} queued", status.QueueDepth) + " ? " + latency;
+        var summaryWidth = MaterialText.Measure(summary).X;
+        if (ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X + summaryWidth <= right)
+        {
+            ImGui.SameLine();
+            ImGui.SetCursorScreenPos(new Vector2(right - summaryWidth, ImGui.GetCursorScreenPos().Y));
+        }
+        ImGui.AlignTextToFramePadding();
+        MaterialText.TextColored(MaterialTheme.Current.Colors.OnSurfaceVariant, summary);
+
+        var root = ImGui.GetID("");
+        var supportRoot = ImGui.GetID("DhogGPTHeaderTop");
+        using var popupStyle = MaterialSkin.BackdropStyle(popup: true);
+        if (!ImGui.BeginPopup("##DhogGPTMore")) return;
+        try
+        {
+            MaterialSkin.Backdrop();
+            ImGuiP.PushOverrideID(root);
+            try
+            {
+                if (UiGui.Button("Guide", icon: MaterialIcon.Book))
+                {
+                    ImGui.CloseCurrentPopup();
+                    plugin.OpenFirstUseGuide();
+                }
+                if (UiGui.Button("Status to chat", icon: MaterialIcon.Chat))
+                {
+                    ImGui.CloseCurrentPopup();
+                    plugin.PrintStatus("DhogGPT is loaded and ready.");
+                }
+                var krangle = configuration.KrangleChatNames ? "Krangle Names: On" : "Krangle Names: Off";
+                if (UiGui.Button(krangle))
+                {
+                    configuration.KrangleChatNames = !configuration.KrangleChatNames;
+                    configuration.Save();
+                }
+            }
+            finally { ImGui.PopID(); }
+            ImGuiP.PushOverrideID(supportRoot);
+            try
+            {
+                if (UiGui.Button("Ko-fi", icon: MaterialIcon.Heart))
+                    Process.Start(new ProcessStartInfo { FileName = Plugin.SupportUrl, UseShellExecute = true });
+                if (UiGui.Button("Discord", icon: MaterialIcon.Group))
+                    Process.Start(new ProcessStartInfo { FileName = Plugin.DiscordUrl, UseShellExecute = true });
+            }
+            finally { ImGui.PopID(); }
+        }
+        finally { ImGui.EndPopup(); }
     }
+
+    private static float ButtonWidth(string text)
+        => MaterialText.Measure(text).X + ImGui.GetStyle().FramePadding.X * 2;
 
     private void DrawSimpleChatMode()
     {
@@ -352,24 +401,20 @@ public sealed class MainWindow : Window, IDisposable
         var scale=MaterialTheme.Metrics.Scale;
         var window=ImGuiP.GetCurrentWindow();
         var spacing=ImGui.GetStyle().ItemSpacing.Y;
-        var footerHeight=(DhogGptPresentation.Compact?50:58)*scale;
-        var footerY=window.InnerRect.Max.Y-ImGui.GetStyle().WindowPadding.Y-footerHeight;
-        var footerReserve=footerHeight+spacing*2+scale;
-        ImGui.PushClipRect(window.ClipRect.Min,new Vector2(window.ClipRect.Max.X,Math.Max(window.ClipRect.Min.Y,footerY-spacing*2-scale)),true);
-        DrawUltraAppearanceHeader();
-        DrawSimpleChatStatusBanner();
-        DrawSimpleLanguageBar();
-
-        var composerHeight = (DhogGptPresentation.Compact?50:58)*scale+ImGui.GetStyle().ItemSpacing.Y*2;
-        var conversationHeaderHeight = (DhogGptPresentation.UltraTabHeight+16)*scale+ImGui.GetStyle().ItemSpacing.Y;
-        var chatBodyHeight = Math.Max(1f, ImGui.GetContentRegionAvail().Y - composerHeight - conversationHeaderHeight);
-        using(var conversationPanel=MaterialTheme.Current.IsLcars
-            ? new DhogGptPresentation.Panel("##DhogGptConversationFrame",verticalPadding:8)
-            : default)
+        var footerHeight = Math.Max(DhogGptPresentation.UltraComposerHeight * scale, ImGui.GetFontSize() + 4 * scale);
+        if (MaterialTheme.Current.IsLcars) footerHeight += 8 * scale;
+        var footerY = window.InnerRect.Max.Y - ImGui.GetStyle().WindowPadding.Y - footerHeight;
+        var footerReserve = footerHeight + spacing * 2 + scale;
+        ImGui.PushClipRect(window.ClipRect.Min, new Vector2(window.ClipRect.Max.X, Math.Max(window.ClipRect.Min.Y, footerY - spacing * 2 - scale)), true);
+        try
         {
-            DrawTabbedConversationArea(MaterialTheme.Current.IsLcars?Math.Max(1,chatBodyHeight-24*scale):chatBodyHeight);
+            DrawSimpleChatStatusBanner();
+            using var conversationPanel = MaterialTheme.Current.IsLcars
+                ? new DhogGptPresentation.Panel("##DhogGptConversationFrame", verticalPadding: 4)
+                : default;
+            DrawTabbedConversationArea(footerY - spacing * 2 - scale);
         }
-        ImGui.PopClipRect();
+        finally { ImGui.PopClipRect(); }
         var contentMax=window.DC.CursorMaxPos;
         ImGui.SetCursorScreenPos(new Vector2(window.Pos.X+ImGui.GetStyle().WindowPadding.X-window.Scroll.X,footerY-spacing-scale));
         ImGui.Separator();
@@ -383,138 +428,107 @@ public sealed class MainWindow : Window, IDisposable
         DrawDirectMessageCreationPopup();
     }
 
-    private void DrawUltraAppearanceHeader()
-    {
-        if(MaterialTheme.Current.IsLcars)
-        {
-            using var title=UiText.Font(UiFontRole.Heading);
-            MaterialLcars.Header("DhogGPT");
-            return;
-        }
-        using var preferenceSize = new DhogGptPresentation.TextScale(.625f);
-        using (var brandSize = new DhogGptPresentation.TextScale(1.8f))
-            DhogGptPresentation.Text("DhogGPT", UiFontRole.Body, MaterialTheme.Current.Colors.OnSurface, 38);
-    }
-
-    private void DrawSimpleLanguageBar()
+    private string GetLanguageDirection()
     {
         var configuration = plugin.Configuration;
-        var changed = false;
+        return UiText.T(languageRegistry.GetName(configuration.OutgoingSourceLanguage)) + " ? "
+            + UiText.T(languageRegistry.GetName(configuration.OutgoingTargetLanguage));
+    }
 
-        var useInlineCompactBar = IsUltraCompactMode();
-        if (useInlineCompactBar)
+    private void DrawSimpleLanguageBar(string direction, uint root)
+    {
+        var configuration = plugin.Configuration;
+        var scale = MaterialTheme.Metrics.Scale;
+        var actionSize = new Vector2(DhogGptPresentation.UltraTabHeight * scale);
+        var usedWidth = actionSize.X * 2 + ImGui.GetStyle().ItemSpacing.X * 2;
+        var shown = GetLanguageButtonWidth(direction) + usedWidth <= ImGui.GetContentRegionAvail().X
+            ? direction : UiText.T("Language");
+        ImGuiP.PushOverrideID(root);
+        try
         {
-            EnsureUltraCompactLanguageDefaults();
-            var originalSpacing = ImGui.GetStyle().ItemSpacing;
-            var originalFramePadding = ImGui.GetStyle().FramePadding;
-            var scale=MaterialTheme.Metrics.Scale;
-            var fieldHeight=DhogGptPresentation.UltraFieldHeight*scale;
-            var compactSpacing = new Vector2((DhogGptPresentation.Compact?12:18)*scale,8*scale);
-            var compactFramePadding = new Vector2(16*scale,Math.Max(0,(fieldHeight-ImGui.GetFontSize())*.5f));
-            var labelWidth = Math.Max(MaterialText.Measure(UiText.T("Them")).X, MaterialText.Measure(UiText.T("Me")).X);
-            var actionsWidth=(52+52+98)*scale+compactSpacing.X*3;
-            var comboWidth = Math.Max(90f*scale,Math.Min(296f*scale,
-                (ImGui.GetContentRegionAvail().X-labelWidth*2f-compactSpacing.X*3f-actionsWidth)*.5f));
-            var languageGroupWidth = labelWidth + compactSpacing.X + comboWidth;
-
-            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, compactSpacing);
-            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, compactFramePadding);
-            ImGui.BeginGroup();
-            ImGui.AlignTextToFramePadding();
-            UiGui.TextUnformatted("Me");
-            if (ImGui.IsItemHovered())
-                UiGui.SetTooltip("Your typed language before DhogGPT translates it.");
+            if (UiGui.Button("##UltraCompactLanguages", actionSize, display: shown, icon: MaterialIcon.ChevronDown))
+            {
+                suppressSimpleComposerAutoFocusThisFrame = true;
+                ImGui.OpenPopup("##UltraCompactLanguagePopup");
+                ImGui.SetNextWindowPos(new Vector2(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y), ImGuiCond.Appearing);
+            }
+            if (ImGui.IsItemHovered()) MaterialText.SetTooltip(direction);
             ImGui.SameLine();
-            ImGui.SetNextItemWidth(comboWidth);
-            changed |= DrawLanguageCombo(
-                "##SimpleMeLanguage",
-                configuration.OutgoingSourceLanguage,
-                value =>
+            var highlightKrangle = configuration.KrangleChatNames;
+            using (var highlight = new MaterialStyleScope())
+            {
+                if (highlightKrangle)
+                {
+                    highlight.Color(ImGuiCol.Button, new Vector4(.28f, .56f, .32f, .95f));
+                    highlight.Color(ImGuiCol.ButtonHovered, new Vector4(.35f, .66f, .38f, .95f));
+                    highlight.Color(ImGuiCol.ButtonActive, new Vector4(.24f, .48f, .28f, .95f));
+                }
+                if (UiGui.Button("K##UltraCompactKrangle", actionSize))
+                {
+                    configuration.KrangleChatNames = !configuration.KrangleChatNames;
+                    configuration.Save();
+                }
+            }
+            if (ImGui.IsItemHovered())
+                UiGui.SetTooltip(configuration.KrangleChatNames ? "Krangle names is on." : "Krangle names is off.");
+            ImGui.SameLine();
+            if (UiGui.Button("S##UltraCompactSettings", actionSize)) plugin.ToggleConfigUi();
+            if (ImGui.IsItemHovered()) UiGui.SetTooltip("Open DhogGPT settings.");
+            DrawLanguageSettingsPopup(root);
+        }
+        finally { ImGui.PopID(); }
+    }
+
+    private static float GetLanguageButtonWidth(string text)
+        => ButtonWidth(text) + ImGui.GetFontSize() + ImGui.GetStyle().ItemInnerSpacing.X;
+
+    private void DrawLanguageSettingsPopup(uint root)
+    {
+        var configuration = plugin.Configuration;
+        var scale = MaterialTheme.Metrics.Scale;
+        if (!ImGui.IsPopupOpen("##UltraCompactLanguagePopup")) return;
+        var width = Math.Max(250 * scale, Math.Max(
+            ComboWidth(UiText.T("Me") + "  " + UiText.T(languageRegistry.GetName(configuration.OutgoingSourceLanguage))),
+            ComboWidth(UiText.T("Them") + "  " + UiText.T(languageRegistry.GetName(configuration.OutgoingTargetLanguage))))
+            + 2 * ImGui.GetStyle().WindowPadding.X);
+        ImGui.SetNextWindowSize(new Vector2(width, 0));
+        using var popupStyle = MaterialSkin.BackdropStyle(popup: true);
+        if (!ImGui.BeginPopup("##UltraCompactLanguagePopup")) return;
+        try
+        {
+            suppressSimpleComposerAutoFocusThisFrame = true;
+            MaterialSkin.Backdrop();
+            ImGuiP.PushOverrideID(root);
+            try
+            {
+                UiGui.TextUnformatted("Me");
+                ImGui.SetNextItemWidth(-1);
+                var changed = DrawLanguageCombo("##SimpleMeLanguage", configuration.OutgoingSourceLanguage, value =>
                 {
                     configuration.OutgoingSourceLanguage = value;
                     configuration.IncomingSourceLanguage = "auto";
                     configuration.IncomingTargetLanguage = value;
-                },
-                includeAuto: false);
-            if (ImGui.IsItemHovered())
-                UiGui.SetTooltip("Set the language you are writing in.");
-            ImGui.EndGroup();
+                }, includeAuto: false, showLabel: false);
+                if (ImGui.IsItemHovered()) UiGui.SetTooltip("Set the language you are writing in.");
 
-            DhogGptPresentation.SameLineIfFits(languageGroupWidth);
-            ImGui.BeginGroup();
-            ImGui.AlignTextToFramePadding();
-            UiGui.TextUnformatted("Them");
-            if (ImGui.IsItemHovered())
-                UiGui.SetTooltip("The language DhogGPT should translate your outgoing text into.");
-            ImGui.SameLine();
-            ImGui.SetNextItemWidth(comboWidth);
-            changed |= DrawLanguageCombo(
-                "##SimpleThemLanguage",
-                configuration.OutgoingTargetLanguage,
-                value => configuration.OutgoingTargetLanguage = value,
-                includeAuto: false);
-            if (ImGui.IsItemHovered())
-                UiGui.SetTooltip("Set the language your messages should be translated to.");
-            ImGui.EndGroup();
-            DhogGptPresentation.SameLineIfFits(52*scale);
-            var highlightKrangleButton = configuration.KrangleChatNames;
-            if (highlightKrangleButton)
-            {
-                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.28f, 0.56f, 0.32f, 0.95f));
-                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.35f, 0.66f, 0.38f, 0.95f));
-                ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.24f, 0.48f, 0.28f, 0.95f));
+                UiGui.TextUnformatted("Them");
+                ImGui.SetNextItemWidth(-1);
+                changed |= DrawLanguageCombo("##SimpleThemLanguage", configuration.OutgoingTargetLanguage,
+                    value => configuration.OutgoingTargetLanguage = value, includeAuto: false, showLabel: false);
+                if (ImGui.IsItemHovered()) UiGui.SetTooltip("Set the language your messages should be translated to.");
+                if (changed) configuration.Save();
+
+                ImGui.Separator();
+                if (UiGui.Button("Ko-fi##UltraCompactSupport", icon: MaterialIcon.Heart))
+                    Process.Start(new ProcessStartInfo { FileName = Plugin.SupportUrl, UseShellExecute = true });
+                if (ImGui.IsItemHovered()) UiGui.SetTooltip("Open the DhogGPT support page.");
             }
-            if (UiGui.Button("K##UltraCompactKrangle",new Vector2(52*scale,0)))
-            {
-                configuration.KrangleChatNames = !configuration.KrangleChatNames;
-                changed = true;
-            }
-            if (highlightKrangleButton)
-                ImGui.PopStyleColor(3);
-            if (ImGui.IsItemHovered())
-                UiGui.SetTooltip(configuration.KrangleChatNames ? "Krangle names is on." : "Krangle names is off.");
-
-            DhogGptPresentation.SameLineIfFits(52*scale);
-            if (UiGui.Button("S##UltraCompactSettings",new Vector2(52*scale,0)))
-                plugin.ToggleConfigUi();
-            if (ImGui.IsItemHovered())
-                UiGui.SetTooltip("Open DhogGPT settings.");
-
-            DhogGptPresentation.SameLineIfFits(98*scale);
-            if (UiGui.Button("Ko-fi##UltraCompactSupport",new Vector2(98*scale,0)))
-                Process.Start(new ProcessStartInfo { FileName = Plugin.SupportUrl, UseShellExecute = true });
-            if (ImGui.IsItemHovered())
-                UiGui.SetTooltip("Open the DhogGPT support page.");
-            ImGui.PopStyleVar(2);
-
-            if (changed)
-                configuration.Save();
-
-            return;
+            finally { ImGui.PopID(); }
         }
-
-        if (ImGui.BeginTable("DhogGPTSimpleLanguageTable", 2, ImGuiTableFlags.SizingStretchProp))
-        {
-            ImGui.TableNextRow();
-
-            ImGui.TableSetColumnIndex(0);
-            UiGui.TextUnformatted("Outgoing");
-            changed |= DrawLanguageCombo("From##SimpleOutgoing", configuration.OutgoingSourceLanguage, value => configuration.OutgoingSourceLanguage = value, includeAuto: true);
-            changed |= DrawLanguageCombo("To##SimpleOutgoing", configuration.OutgoingTargetLanguage, value => configuration.OutgoingTargetLanguage = value, includeAuto: false);
-
-            ImGui.TableSetColumnIndex(1);
-            UiGui.TextUnformatted("Incoming");
-            changed |= DrawLanguageCombo("From##SimpleIncoming", configuration.IncomingSourceLanguage, value => configuration.IncomingSourceLanguage = value, includeAuto: true);
-            changed |= DrawLanguageCombo("To##SimpleIncoming", configuration.IncomingTargetLanguage, value => configuration.IncomingTargetLanguage = value, includeAuto: false);
-
-            ImGui.EndTable();
-        }
-
-        if (changed)
-            configuration.Save();
+        finally { ImGui.EndPopup(); }
     }
 
-    private void DrawTabbedConversationArea(float height)
+    private void DrawTabbedConversationArea(float bottom)
     {
         var entries = chatLogService.GetEntriesSnapshot();
         var currentLogIdentity = chatLogService.GetCurrentLogIdentitySnapshot() ?? string.Empty;
@@ -606,133 +620,140 @@ public sealed class MainWindow : Window, IDisposable
 
         var selectedConversationApplied = false;
         ConversationTabState? selectedConversation = null;
-        var toolbarWidth = GetConversationToolbarWidth();
-        var style = ImGui.GetStyle();
-        var ultra=IsUltraCompactMode();var scale=MaterialTheme.Metrics.Scale;
-        var tabHeight=DhogGptPresentation.UltraTabHeight*scale;
-        ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(style.CellPadding.X, ultra?8*scale:0f));
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(style.ItemSpacing.X, ultra?8*scale:1f));
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(style.FramePadding.X, ultra?Math.Max(0,(tabHeight-ImGui.GetFontSize())*.5f):Math.Min(style.FramePadding.Y, 2f)));
-        var pane=ImGuiP.GetCurrentWindow();
-        var visibleWidth=Math.Max(1,pane.InnerRect.Max.X-style.WindowPadding.X-(ImGui.GetCursorScreenPos().X+pane.Scroll.X));
-        if (!ImGui.BeginTable("DhogGPTConversationTabsLayout", 2, ImGuiTableFlags.SizingStretchProp,new Vector2(visibleWidth,0)))
+        var pane = ImGuiP.GetCurrentWindow();
+        using (var toolbarText = new DhogGptPresentation.TextScale(.625f))
+        using (var controls = MaterialControls.Push(MaterialControlContext.Dense))
+        using (var headerStyle = new MaterialStyleScope())
         {
-            ImGui.PopStyleVar(3);
-            DrawHiddenChannelsPopup();
-            DrawRecentDirectMessagesPopup(visibleDirectMessageConversations);
-            return;
-        }
-
-        ImGui.TableSetupColumn("Tabs", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthFixed, toolbarWidth);
-        ImGui.TableNextRow();
-
-        ImGui.TableSetColumnIndex(0);
-        HandleConversationTabWheelNavigation(conversations);
-        var tabPalette = GetConversationTabPalette();
-        PushConversationTabStyleColors(
-            tabPalette.Tab,
-            tabPalette.TabHovered,
-            tabPalette.TabActive,
-            tabPalette.TabUnfocused,
-            tabPalette.TabUnfocusedActive);
-        if (!UiGui.BeginTabBar("DhogGPTConversationTabs", conversations.Select(conversation => IsDirectMessageConversation(conversation.Key) ? "   "+GetConversationDisplayLabel(conversation) : UiText.T(GetConversationDisplayLabel(conversation))).ToArray(), ImGuiTabBarFlags.FittingPolicyScroll | ImGuiTabBarFlags.Reorderable))
-        {
-            ImGui.PopStyleColor(5);
-            ImGui.TableSetColumnIndex(1);
-            DrawConversationToolbarButtons();
-            ImGui.EndTable();
-            ImGui.PopStyleVar(3);
-            DrawHiddenChannelsPopup();
-            DrawRecentDirectMessagesPopup(visibleDirectMessageConversations);
-            return;
-        }
-
-        foreach (var conversation in conversations)
-        {
-            var displayLabel = GetConversationDisplayLabel(conversation);
-            var isDirectMessage = IsDirectMessageConversation(conversation.Key);
-            var isGeneralConversation = !isDirectMessage;
-            var isPinnedDirectMessage = isDirectMessage && IsPinnedDirectMessageConversation(conversation.Key);
-            var isRequestedConversation = conversation.Key.Equals(activeConversationKey, StringComparison.OrdinalIgnoreCase);
-            var tabFlags = isRequestedConversation && forceActiveConversationSelection
-                ? ImGuiTabItemFlags.SetSelected
-                : ImGuiTabItemFlags.None;
-            var tabOpen = true;
-            var tabLabel = isDirectMessage
-                ? $"   {displayLabel}##{conversation.Key}"
-                : $"{displayLabel}##{conversation.Key}";
-            var tabTextColor = isRequestedConversation ? tabPalette.ActiveTabText : tabPalette.TabText;
-            ImGui.PushStyleColor(ImGuiCol.Text, tabTextColor);
-            var tabVisible = UiGui.BeginTabItem(tabLabel, ref tabOpen, tabFlags,translate:!isDirectMessage);
-            ImGui.PopStyleColor();
-            if (isDirectMessage)
-                DrawDirectMessageTabPin(conversation, isPinnedDirectMessage);
-
-            if (!tabVisible)
+            var scale = MaterialTheme.Metrics.Scale;
+            var tabHeight = DhogGptPresentation.UltraTabHeight * scale;
+            headerStyle.Style(ImGuiStyleVar.CellPadding, new Vector2(3, 2) * scale);
+            headerStyle.Style(ImGuiStyleVar.ItemSpacing, new Vector2(6, 4) * scale);
+            headerStyle.Style(ImGuiStyleVar.FramePadding, new Vector2(6 * scale, Math.Max(0, (tabHeight - ImGui.GetFontSize()) * .5f)));
+            EnsureUltraCompactLanguageDefaults();
+            var direction = GetLanguageDirection();
+            var root = ImGui.GetID("");
+            var style = ImGui.GetStyle();
+            var toolbarWidth = GetConversationToolbarWidth();
+            var languageWidth = GetLanguageButtonWidth(direction) + 2 * (tabHeight + style.ItemSpacing.X) + 2 * style.CellPadding.X;
+            var visibleWidth = Math.Max(1, pane.InnerRect.Max.X - style.WindowPadding.X - (ImGui.GetCursorScreenPos().X + pane.Scroll.X));
+            var inline = visibleWidth >= toolbarWidth + languageWidth + 220 * scale;
+            if (ImGui.BeginTable("DhogGPTConversationTabsLayout", inline ? 3 : 2,
+                ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoSavedSettings, new Vector2(visibleWidth, 0)))
             {
-                if (isGeneralConversation && !tabOpen)
-                    CloseGeneralConversation(conversation);
+                try
+                {
+                    ImGui.TableSetupColumn("Tabs", ImGuiTableColumnFlags.WidthStretch);
+                    ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthFixed, toolbarWidth);
+                    if (inline) ImGui.TableSetupColumn("##Language", ImGuiTableColumnFlags.WidthFixed, languageWidth);
+                    ImGui.TableNextRow();
+                    ImGui.TableSetColumnIndex(0);
+                    HandleConversationTabWheelNavigation(conversations);
+                    var tabPalette = GetConversationTabPalette();
+                    PushConversationTabStyleColors(tabPalette.Tab, tabPalette.TabHovered, tabPalette.TabActive,
+                        tabPalette.TabUnfocused, tabPalette.TabUnfocusedActive);
+                    try
+                    {
+                        if (UiGui.BeginTabBar("DhogGPTConversationTabs",
+                            conversations.Select(conversation => IsDirectMessageConversation(conversation.Key)
+                                ? "   " + GetConversationDisplayLabel(conversation)
+                                : UiText.T(GetConversationDisplayLabel(conversation))).ToArray(),
+                            ImGuiTabBarFlags.FittingPolicyScroll | ImGuiTabBarFlags.Reorderable))
+                        {
+                            try
+                            {
+                                foreach (var conversation in conversations)
+                                {
+                                    var displayLabel = GetConversationDisplayLabel(conversation);
+                                    var isDirectMessage = IsDirectMessageConversation(conversation.Key);
+                                    var isGeneralConversation = !isDirectMessage;
+                                    var isPinnedDirectMessage = isDirectMessage && IsPinnedDirectMessageConversation(conversation.Key);
+                                    var isRequestedConversation = conversation.Key.Equals(activeConversationKey, StringComparison.OrdinalIgnoreCase);
+                                    var tabFlags = isRequestedConversation && forceActiveConversationSelection
+                                        ? ImGuiTabItemFlags.SetSelected
+                                        : ImGuiTabItemFlags.None;
+                                    var tabOpen = true;
+                                    var tabLabel = isDirectMessage
+                                        ? $"   {displayLabel}##{conversation.Key}"
+                                        : $"{displayLabel}##{conversation.Key}";
+                                    var tabTextColor = isRequestedConversation ? tabPalette.ActiveTabText : tabPalette.TabText;
+                                    ImGui.PushStyleColor(ImGuiCol.Text, tabTextColor);
+                                    var tabVisible = UiGui.BeginTabItem(tabLabel, ref tabOpen, tabFlags,translate:!isDirectMessage);
+                                    ImGui.PopStyleColor();
+                                    if (isDirectMessage)
+                                        DrawDirectMessageTabPin(conversation, isPinnedDirectMessage);
 
-                if (isDirectMessage && !tabOpen)
-                    CloseConversation(conversation, isPinnedDirectMessage);
+                                    if (!tabVisible)
+                                    {
+                                        if (isGeneralConversation && !tabOpen)
+                                            CloseGeneralConversation(conversation);
 
-                continue;
+                                        if (isDirectMessage && !tabOpen)
+                                            CloseConversation(conversation, isPinnedDirectMessage);
+
+                                        continue;
+                                    }
+
+                                    if (isGeneralConversation && ImGui.IsItemHovered())
+                                        UiGui.SetTooltip("Hold Ctrl and click x to hide this channel tab.");
+
+                                    if (isDirectMessage)
+                                        DrawDirectMessageTabContextMenu(conversation, isPinnedDirectMessage);
+                                    else
+                                        DrawGeneralConversationContextMenu(conversation);
+
+                                    if (forceActiveConversationSelection && !isRequestedConversation)
+                                    {
+                                        ImGui.EndTabItem();
+
+                                        if (isGeneralConversation && !tabOpen)
+                                            CloseGeneralConversation(conversation);
+
+                                        if (isDirectMessage && !tabOpen)
+                                            CloseConversation(conversation, isPinnedDirectMessage);
+
+                                        continue;
+                                    }
+
+                                    activeConversationKey = conversation.Key;
+                                    activeConversationLabel = conversation.Label;
+                                    selectedConversationApplied = true;
+                                    selectedConversation = conversation;
+                                    if (SyncOutgoingChannelToConversation(conversation))
+                                        plugin.Configuration.Save();
+                                    ImGui.EndTabItem();
+
+                                    if (isGeneralConversation && !tabOpen)
+                                        CloseGeneralConversation(conversation);
+
+                                    if (isDirectMessage && !tabOpen)
+                                        CloseConversation(conversation, isPinnedDirectMessage);
+                                }
+
+                            }
+                            finally { ImGui.EndTabBar(); }
+                        }
+                    }
+                    finally { ImGui.PopStyleColor(5); }
+                    ImGui.TableSetColumnIndex(1);
+                    DrawConversationToolbarButtons();
+                    if (inline)
+                    {
+                        ImGui.TableSetColumnIndex(2);
+                        DrawSimpleLanguageBar(direction, root);
+                    }
+                }
+                finally { ImGui.EndTable(); }
             }
-
-            if (isGeneralConversation && ImGui.IsItemHovered())
-                UiGui.SetTooltip("Hold Ctrl and click x to hide this channel tab.");
-
-            if (isDirectMessage)
-                DrawDirectMessageTabContextMenu(conversation, isPinnedDirectMessage);
-            else
-                DrawGeneralConversationContextMenu(conversation);
-
-            if (forceActiveConversationSelection && !isRequestedConversation)
-            {
-                ImGui.EndTabItem();
-
-                if (isGeneralConversation && !tabOpen)
-                    CloseGeneralConversation(conversation);
-
-                if (isDirectMessage && !tabOpen)
-                    CloseConversation(conversation, isPinnedDirectMessage);
-
-                continue;
-            }
-
-            activeConversationKey = conversation.Key;
-            activeConversationLabel = conversation.Label;
-            selectedConversationApplied = true;
-            selectedConversation = conversation;
-            if (SyncOutgoingChannelToConversation(conversation))
-                plugin.Configuration.Save();
-            ImGui.EndTabItem();
-
-            if (isGeneralConversation && !tabOpen)
-                CloseGeneralConversation(conversation);
-
-            if (isDirectMessage && !tabOpen)
-                CloseConversation(conversation, isPinnedDirectMessage);
+            if (!inline) DrawSimpleLanguageBar(direction, root);
         }
-
-        ImGui.EndTabBar();
-        ImGui.PopStyleColor(5);
-        ImGui.TableSetColumnIndex(1);
-        DrawConversationToolbarButtons();
-        ImGui.EndTable();
-        ImGui.PopStyleVar(3);
         DrawHiddenChannelsPopup();
         DrawRecentDirectMessagesPopup(visibleDirectMessageConversations);
-        if (selectedConversationApplied)
-            forceActiveConversationSelection = false;
+        if (selectedConversationApplied) forceActiveConversationSelection = false;
 
-        if(ultra)
-        {
-            var remaining=pane.InnerRect.Max.Y-style.WindowPadding.Y-(ImGui.GetCursorScreenPos().Y+pane.Scroll.Y);
-            height=Math.Max(1,remaining-(DhogGptPresentation.Compact?50:58)*scale-scale-style.ItemSpacing.Y*2);
-        }
-        DrawConversationMessages(selectedConversation?.Key ?? activeConversationKey, selectedConversation?.Messages ?? Array.Empty<TranslationHistoryItem>(), height);
+        var height = Math.Max(1, bottom - ImGui.GetCursorScreenPos().Y - pane.Scroll.Y);
+        DrawConversationMessages(selectedConversation?.Key ?? activeConversationKey,
+            selectedConversation?.Messages ?? Array.Empty<TranslationHistoryItem>(), height);
     }
 
     private void DrawConversationMessages(string conversationKey, IReadOnlyList<TranslationHistoryItem> messages, float height)
@@ -871,7 +892,7 @@ public sealed class MainWindow : Window, IDisposable
         var comboWidth = 150f;
         var framePadding = ImGui.GetStyle().FramePadding;
         var composerFramePadding = ultraCompactMode
-            ? new Vector2(20*MaterialTheme.Metrics.Scale,Math.Max(0,((DhogGptPresentation.Compact?50:58)*MaterialTheme.Metrics.Scale-ImGui.GetFontSize())*.5f))
+            ? new Vector2(20*MaterialTheme.Metrics.Scale,Math.Max(0,(DhogGptPresentation.UltraComposerHeight * MaterialTheme.Metrics.Scale - ImGui.GetFontSize())*.5f))
             : new Vector2(framePadding.X, Math.Max(framePadding.Y, 6f));
         var sendWidth = ultraCompactMode
             ? MaterialText.Measure("Send").X + (composerFramePadding.X * 2f)
@@ -961,9 +982,8 @@ public sealed class MainWindow : Window, IDisposable
     }
 
 
-    private void DrawStatusPanel()
+    private void DrawStatusPanel(SessionHealthService.SessionHealthSnapshot snapshot)
     {
-        var snapshot=sessionHealth.GetSnapshot();
         using var panel=new DhogGptPresentation.Panel("##DhogGptStatusPanel");
         if(!panel.Visible)return;
         var scale=MaterialTheme.Metrics.Scale;
@@ -1039,145 +1059,158 @@ public sealed class MainWindow : Window, IDisposable
     }
 
 
-    private void DrawComposer(bool includePreview=true)
+    private void DrawOutgoingRoute()
     {
-        var configuration=plugin.Configuration;var changed=false;
-        using var panel=new DhogGptPresentation.Panel("##DhogGptComposerPanel");
-        if(!panel.Visible)return;
-        var s=MaterialTheme.Metrics.Scale;
-        using var composerGeometry=new MaterialStyleScope();
-        if(configuration.UiCompact)
+        var configuration = plugin.Configuration;
+        using var controls = MaterialControls.Push(MaterialControlContext.Dense);
+        var scale = MaterialTheme.Metrics.Scale;
+        using var spacing = new MaterialStyleScope();
+        spacing.Style(ImGuiStyleVar.ItemSpacing, new Vector2(6, 7) * scale);
+        spacing.Style(ImGuiStyleVar.FramePadding, new Vector2(8 * scale, Math.Max(0, (26 * scale - ImGui.GetFontSize()) * .5f)));
+        var changed = false;
+        if (isMasterWindow)
         {
-            var colors=MaterialTheme.Current.Colors;
-            composerGeometry.Color(ImGuiCol.FrameBg,colors.SurfaceContainer);
-            composerGeometry.Color(ImGuiCol.FrameBgHovered,MaterialColor.Layer(colors.SurfaceContainer,colors.OnSurface,.08f));
-        }
-        composerGeometry.Style(ImGuiStyleVar.ItemSpacing,new Vector2(configuration.UiCompact?12:14,configuration.UiCompact?6:8)*s);
-        composerGeometry.Style(ImGuiStyleVar.FramePadding,new Vector2(12*s,Math.Max(0,(40*s-ImGui.GetFontSize())*.5f)));
-        composerGeometry.Style(ImGuiStyleVar.CellPadding,new Vector2(ImGui.GetStyle().CellPadding.X,0));
-        if(MaterialTheme.Current.IsLcars)MaterialLcars.PanelHeading(UiText.T("Outgoing translation"));
-        else DhogGptPresentation.Text("Outgoing translation",UiFontRole.Heading,MaterialTheme.Current.Colors.OnSurface,20);
-        if(isMasterWindow)
-        {
-            using var channelGeometry=new MaterialStyleScope();
-            channelGeometry.Style(ImGuiStyleVar.FramePadding,new Vector2(8*s,Math.Max(0,(24*s-ImGui.GetFontSize())*.5f)));
-            var channelWidth=Math.Max(160*s,MaterialText.Measure(" "+GetOutgoingConversationDisplayLabel()).X+ImGui.GetFrameHeight()+16*s);
-            var right=ImGui.GetCursorScreenPos().X+ImGui.GetContentRegionAvail().X;
-            if(right-ImGui.GetItemRectMax().X>=channelWidth+ImGui.GetStyle().ItemSpacing.X)
-            {
-                ImGui.SameLine();ImGui.SetCursorPosX(ImGui.GetCursorPosX()+Math.Max(0,ImGui.GetContentRegionAvail().X-channelWidth));
-            }
-            ImGui.SetNextItemWidth(channelWidth);
-            changed|=DrawOutgoingChannelCombo("Channel",showLabel:false);
-            if(ImGui.IsItemHovered())UiGui.SetTooltip("Channel");
+            ImGui.SetNextItemWidth(ComboWidth(GetOutgoingConversationDisplayLabel()));
+            changed |= DrawOutgoingChannelCombo("Channel", showLabel: false);
+            if (ImGui.IsItemHovered()) UiGui.SetTooltip("Channel");
         }
         else MaterialText.TextDisabled(GetOutgoingConversationDisplayLabel());
-        if(!configuration.UiCompact)ImGui.Separator();
-        var controlsRoot=ImGui.GetID("");
-        if(ImGui.BeginTable("DhogGptOutgoingLanguages",ImGui.GetContentRegionAvail().X<680*MaterialTheme.Metrics.Scale?1:2,ImGuiTableFlags.NoSavedSettings|ImGuiTableFlags.SizingStretchSame))
-        {
-            // The existing From/To fields retain their original window IDs across this presentation table.
-            var originalRoot=controlsRoot;
-            ImGui.TableNextColumn();ImGuiP.PushOverrideID(originalRoot);
-            ImGui.AlignTextToFramePadding();UiGui.TextUnformatted("From (your language)");ImGui.SameLine();
-            ImGui.SetNextItemWidth(Math.Max(80*MaterialTheme.Metrics.Scale,ImGui.GetContentRegionAvail().X));
-            changed|=DrawLanguageCombo("From",configuration.OutgoingSourceLanguage,value=>configuration.OutgoingSourceLanguage=value,includeAuto:true,showLabel:false);
-            if(ImGui.IsItemHovered())UiGui.SetTooltip("Your typed language before DhogGPT translates it.");
-            ImGui.PopID();
-            ImGui.TableNextColumn();ImGuiP.PushOverrideID(originalRoot);
-            ImGui.AlignTextToFramePadding();UiGui.TextUnformatted("To (target language)");ImGui.SameLine();
-            ImGui.SetNextItemWidth(Math.Max(80*MaterialTheme.Metrics.Scale,ImGui.GetContentRegionAvail().X));
-            changed|=DrawLanguageCombo("To",configuration.OutgoingTargetLanguage,value=>configuration.OutgoingTargetLanguage=value,includeAuto:false,showLabel:false);
-            if(ImGui.IsItemHovered())UiGui.SetTooltip("The language DhogGPT should translate your outgoing text into.");
-            ImGui.PopID();ImGui.EndTable();
-        }
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY()+(configuration.UiCompact?0:5)*s);
-        DhogGptPresentation.Text("Message",UiFontRole.BodyStrong,MaterialTheme.Current.Colors.OnSurface,16);
-        var currentDraft=outgoingDraft;
-        using(var messageColors=new MaterialStyleScope())
-        {
-            var messagePalette=MaterialTheme.Current.Colors;
-            messageColors.Color(ImGuiCol.FrameBg,configuration.UiCompact?messagePalette.SurfaceContainerLow:messagePalette.SurfaceContainerLowest);
-            if(UiGui.InputTextMultiline("Message",ref currentDraft,2000,new Vector2(-1f,(configuration.UiCompact?88:120)*MaterialTheme.Metrics.Scale),showLabel:false))
-            {
-                outgoingDraft=currentDraft;if(isMasterWindow)configuration.OutgoingDraft=currentDraft;changed=true;
-            }
-        }
-        var counterY=ImGui.GetCursorPosY();
-        using(UiText.Font(UiFontRole.Body))
-        {
-            var count=UiText.F("{0} / 2000",outgoingDraft.Length);
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX()+Math.Max(0,ImGui.GetContentRegionAvail().X-MaterialText.Measure(count).X));
-            MaterialText.Text(count);
-        }
-        ImGui.SetCursorPosY(counterY+10*s);
-        if(changed && isMasterWindow)configuration.Save();
-        ImGui.BeginDisabled(previewBusy);
-        var wide=ImGui.GetContentRegionAvail().X>=800*s;
-        var width=wide?Math.Min((configuration.UiCompact?1004:978)*s,ImGui.GetContentRegionAvail().X):ImGui.GetContentRegionAvail().X;
-        if(wide)ImGui.SetCursorPosX(ImGui.GetCursorPosX()+Math.Max(0,(ImGui.GetContentRegionAvail().X-width)*.5f-(configuration.UiCompact?12*s:0)));
-        width=wide?width-ImGui.GetStyle().ItemSpacing.X*2:width;
-        var previewWidth=wide?width*(configuration.UiCompact?.3194f:.3063158f):width;
-        var sendWidth=wide?width*(configuration.UiCompact?.3806f:.3821053f):width;
-        var clearWidth=wide?width-previewWidth-sendWidth:width;
-        if(UiGui.Button("Preview translation",new Vector2(previewWidth,0),icon:MaterialIcon.Search))_=PreviewAsync(sendAfterTranslate:false);
-        if(wide)ImGui.SameLine();
-        if(DhogGptPresentation.PrimaryButton("Translate and send",new Vector2(sendWidth,0),MaterialIcon.Send))_=PreviewAsync(sendAfterTranslate:true);
-        if(wide)ImGui.SameLine();
-        if(UiGui.Button("Clear",new Vector2(clearWidth,0),icon:MaterialIcon.Delete))
-        {
-            outgoingDraft=string.Empty;if(isMasterWindow) { configuration.OutgoingDraft=string.Empty;configuration.Save(); }
-            previewStatus=string.Empty;previewText=string.Empty;previewMetadata=string.Empty;
-        }
-        ImGui.EndDisabled();
-        ImGui.Spacing();
-        if(includePreview)DrawPreview();
-        if(isMasterWindow)DrawDirectMessageCreationPopup();
+
+        var from = UiText.T("From") + "  " + UiText.T(languageRegistry.GetName(configuration.OutgoingSourceLanguage));
+        var to = UiText.T("To") + "  " + UiText.T(languageRegistry.GetName(configuration.OutgoingTargetLanguage));
+        var fromWidth = ComboWidth(from);
+        var toWidth = ComboWidth(to);
+        DhogGptPresentation.SameLineIfFits(fromWidth);
+        ImGui.SetNextItemWidth(fromWidth);
+        changed |= DrawLanguageCombo("From", configuration.OutgoingSourceLanguage,
+            value => configuration.OutgoingSourceLanguage = value, includeAuto: true, showLabel: false, preview: from);
+        if (ImGui.IsItemHovered()) UiGui.SetTooltip("Your typed language before DhogGPT translates it.");
+        DhogGptPresentation.SameLineIfFits(toWidth);
+        ImGui.SetNextItemWidth(toWidth);
+        changed |= DrawLanguageCombo("To", configuration.OutgoingTargetLanguage,
+            value => configuration.OutgoingTargetLanguage = value, includeAuto: false, showLabel: false, preview: to);
+        if (ImGui.IsItemHovered()) UiGui.SetTooltip("The language DhogGPT should translate your outgoing text into.");
+        if (changed && isMasterWindow) configuration.Save();
     }
 
-    private void DrawPreview()
+    private static float ComboWidth(string preview)
     {
-        var configuration=plugin.Configuration;
-        var s=MaterialTheme.Metrics.Scale;
-        using(var previewPanel=new DhogGptPresentation.Panel("##DhogGptPreviewPanel",MaterialElevation.Low,configuration.UiCompact?8:17,accent:2))
-        {
-            if(previewPanel.Visible)
-            {
-                if(MaterialTheme.Current.IsLcars)MaterialLcars.PanelHeading(UiText.T("Translation preview"),2);
-                else DhogGptPresentation.Text("Translation preview",UiFontRole.Heading,MaterialTheme.Current.Colors.OnSurface,20);
-                if(!string.IsNullOrWhiteSpace(previewStatus))UiGui.TextWrapped(UiText.Status(previewStatus));
-                if(!string.IsNullOrWhiteSpace(previewMetadata))UiGui.TextWrapped(UiText.Status(previewMetadata));
-                if(!string.IsNullOrWhiteSpace(previewText))
-                    UiGui.InputTextMultiline("Translated preview",ref previewText,4000,new Vector2(-1f,(configuration.UiCompact?54:80)*s),ImGuiInputTextFlags.ReadOnly,showLabel:false);
-                else
-                {
-                    var text=UiText.T("Preview will appear here.");
-                    var min=ImGui.GetCursorScreenPos();var emptyPreviewWidth=ImGui.GetContentRegionAvail().X;
-                    var wrap=Math.Max(ImGui.GetFontSize(),emptyPreviewWidth-16*s);
-                    var textSize=MaterialText.Measure(text,false,wrap);
-                    var previewHeight=Math.Max((configuration.UiCompact?42:64)*s,textSize.Y+16*s);
-                    var drawing=ImGui.GetWindowDrawList();
-                    var dash=6*s;var dashGap=4*s;var border=ImGui.GetColorU32(ImGuiCol.Border);
-                    for(var x=0f;x<emptyPreviewWidth;x+=dash+dashGap)
-                    {
-                        var end=Math.Min(emptyPreviewWidth,x+dash);
-                        drawing.AddLine(min+new Vector2(x,0),min+new Vector2(end,0),border);
-                        drawing.AddLine(min+new Vector2(x,previewHeight),min+new Vector2(end,previewHeight),border);
-                    }
-                    for(var y=0f;y<previewHeight;y+=dash+dashGap)
-                    {
-                        var end=Math.Min(previewHeight,y+dash);
-                        drawing.AddLine(min+new Vector2(0,y),min+new Vector2(0,end),border);
-                        drawing.AddLine(min+new Vector2(emptyPreviewWidth,y),min+new Vector2(emptyPreviewWidth,end),border);
-                    }
-                    MaterialText.AddText(drawing,ImGui.GetFont(),ImGui.GetFontSize(),min+new Vector2((emptyPreviewWidth-textSize.X)*.5f,(previewHeight-textSize.Y)*.5f),
-                        MaterialCanvas.Color(MaterialTheme.Current.Colors.OnSurfaceVariant),text,wrap);
-                    ImGui.Dummy(new Vector2(emptyPreviewWidth,previewHeight));
-                }
-            }
-        }
+        using var height = MaterialText.PushLineHeight(preview);
+        return Math.Max(109 * MaterialTheme.Metrics.Scale,
+            MaterialText.Measure(" " + preview).X + ImGui.GetFrameHeight() + 2 * ImGui.GetStyle().FramePadding.X);
     }
 
+    private void DrawComposer(uint root)
+    {
+        var scale = MaterialTheme.Metrics.Scale;
+        using var controls = MaterialControls.Push(MaterialControlContext.Dense);
+        using var style = new MaterialStyleScope();
+        style.Style(ImGuiStyleVar.ItemSpacing, new Vector2(6, 7) * scale);
+        style.Style(ImGuiStyleVar.CellPadding, new Vector2(7, 0) * scale);
+        style.Style(ImGuiStyleVar.FramePadding, new Vector2(8 * scale, Math.Max(0, (26 * scale - ImGui.GetFontSize()) * .5f)));
+        var colors = MaterialTheme.Current.Colors;
+        style.Color(ImGuiCol.FrameBg, colors.SurfaceContainerLowest);
+        style.Color(ImGuiCol.FrameBgHovered, MaterialColor.Layer(colors.SurfaceContainerLowest, colors.OnSurface, .08f));
+        ImGui.Spacing();
+        var height = (DhogGptPresentation.Compact ? 74 : 83) * scale;
+        var width = ImGui.GetContentRegionAvail().X;
+        var headingWidth = Math.Max(MaterialText.Measure(UiText.T("Message")).X, MaterialText.Measure(UiText.T("Translation preview")).X);
+        var sideBySide = width >= 2 * Math.Max(278 * scale, headingWidth + 20 * scale);
+        if (sideBySide && ImGui.BeginTable("##DhogGptTranslatorLayout", 2,
+            ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.NoPadOuterX))
+        {
+            try
+            {
+                ImGui.TableSetupColumn("##Composer", ImGuiTableColumnFlags.WidthStretch);
+                ImGui.TableSetupColumn("##Preview", ImGuiTableColumnFlags.WidthStretch);
+                ImGui.TableNextColumn();
+                ImGuiP.PushOverrideID(root);
+                try { DrawDraft(height); }
+                finally { ImGui.PopID(); }
+                ImGui.TableNextColumn();
+                ImGuiP.PushOverrideID(root);
+                try { DrawPreview(height); }
+                finally { ImGui.PopID(); }
+            }
+            finally { ImGui.EndTable(); }
+            DrawDraftActions();
+        }
+        else
+        {
+            DrawDraft(height);
+            DrawDraftActions();
+            ImGui.Spacing();
+            DrawPreview(height);
+        }
+        ImGui.Spacing();
+    }
+
+    private void DrawDraft(float height)
+    {
+        using (UiText.Font(UiFontRole.BodyStrong)) UiGui.TextWrapped("Message");
+        var draft = outgoingDraft;
+        if (UiGui.InputTextMultiline("Message", ref draft, 2000, new Vector2(-1, height), showLabel: false))
+        {
+            outgoingDraft = draft;
+            if (isMasterWindow)
+            {
+                plugin.Configuration.OutgoingDraft = draft;
+                plugin.Configuration.Save();
+            }
+        }
+        var count = UiText.F("{0} / 2000", outgoingDraft.Length);
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, ImGui.GetContentRegionAvail().X - MaterialText.Measure(count).X));
+        MaterialText.TextColored(MaterialTheme.Current.Colors.OnSurfaceVariant, count);
+    }
+
+    private void DrawDraftActions()
+    {
+        ImGui.BeginDisabled(previewBusy);
+        try
+        {
+            if (UiGui.Button("Preview translation")) _ = PreviewAsync(sendAfterTranslate: false);
+            DhogGptPresentation.SameLineIfFits(ButtonWidth(UiText.T("Translate and send")));
+            if (DhogGptPresentation.PrimaryButton("Translate and send", Vector2.Zero)) _ = PreviewAsync(sendAfterTranslate: true);
+            DhogGptPresentation.SameLineIfFits(ButtonWidth(UiText.T("Clear")));
+            if (UiGui.Button("Clear"))
+            {
+                outgoingDraft = string.Empty;
+                if (isMasterWindow)
+                {
+                    plugin.Configuration.OutgoingDraft = string.Empty;
+                    plugin.Configuration.Save();
+                }
+                previewStatus = string.Empty;
+                previewText = string.Empty;
+                previewMetadata = string.Empty;
+            }
+        }
+        finally { ImGui.EndDisabled(); }
+    }
+
+    private void DrawPreview(float height)
+    {
+        using (UiText.Font(UiFontRole.BodyStrong)) UiGui.TextWrapped("Translation preview");
+        if (!string.IsNullOrWhiteSpace(previewText))
+            UiGui.InputTextMultiline("Translated preview", ref previewText, 4000, new Vector2(-1, height), ImGuiInputTextFlags.ReadOnly, showLabel: false);
+        else
+        {
+            var text = UiText.T("Preview will appear here.");
+            var min = ImGui.GetCursorScreenPos();
+            var size = new Vector2(ImGui.GetContentRegionAvail().X, height);
+            var padding = ImGui.GetStyle().FramePadding;
+            var colors = MaterialTheme.Current.Colors;
+            var drawing = ImGui.GetWindowDrawList();
+            var radius = ImGui.GetStyle().FrameRounding;
+            drawing.AddRectFilled(min, min + size, MaterialCanvas.Color(colors.SurfaceContainerLowest), radius);
+            drawing.AddRect(min, min + size, MaterialCanvas.Color(colors.OutlineVariant), radius);
+            MaterialText.AddText(drawing, ImGui.GetFont(), ImGui.GetFontSize(), min + padding,
+                MaterialCanvas.Color(colors.OnSurfaceVariant), text, Math.Max(1, size.X - padding.X * 2));
+            ImGui.Dummy(size);
+        }
+        if (!string.IsNullOrWhiteSpace(previewStatus)) UiGui.TextWrapped(UiText.Status(previewStatus));
+        if (!string.IsNullOrWhiteSpace(previewMetadata)) UiGui.TextWrapped(UiText.Status(previewMetadata));
+    }
 
     private async Task PreviewAsync(bool sendAfterTranslate)
     {
@@ -1870,13 +1903,13 @@ public sealed class MainWindow : Window, IDisposable
         return changed;
     }
 
-    private bool DrawLanguageCombo(string label, string currentCode, Action<string> setter, bool includeAuto, bool showLabel=true)
+    private bool DrawLanguageCombo(string label, string currentCode, Action<string> setter, bool includeAuto, bool showLabel = true, string? preview = null)
     {
         var changed = false;
         var options = includeAuto ? languageRegistry.GetSourceLanguages() : languageRegistry.GetTargetLanguages();
         var displayName = languageRegistry.GetName(currentCode);
 
-        if (UiGui.BeginCombo(label, displayName, showLabel:showLabel))
+        if (UiGui.BeginCombo(label, preview ?? displayName, translatePreview: preview is null, showLabel: showLabel))
         {
             suppressSimpleComposerAutoFocusThisFrame = true;
             foreach (var option in options)
@@ -3553,13 +3586,11 @@ public sealed class MainWindow : Window, IDisposable
 
     private Vector2 GetMinimumWindowSize()
         => IsUltraCompactMode()
-            ? new Vector2(460f, 220f)
-            : new Vector2(720f, 520f);
+            ? UltraMinimumSize : RegularMinimumSize;
 
     private Vector2 GetPreferredWindowSize()
         => IsUltraCompactMode()
-            ? new Vector2(620f, 320f)
-            : new Vector2(960f, 700f);
+            ? UltraDefaultSize : RegularDefaultSize;
 
     private Vector2 GetPlacementWindowSize(Vector2 workSize)
     {

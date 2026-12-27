@@ -412,4 +412,10 @@
   <data name="Light colour 3" xml:space="preserve"><value>灯光颜色 3</value></data>
   <data name="Highlight contrast" xml:space="preserve"><value>高亮对比度</value></data>
   <data name="Makes controls and selection states more distinct." xml:space="preserve"><value>使控件和选中状态更易于区分。</value></data>
+  <data name="More" xml:space="preserve"><value>更多</value></data>
+  <data name="Status details" xml:space="preserve"><value>状态详情</value></data>
+  <data name="Ultra Compact" xml:space="preserve"><value>超紧凑</value></data>
+  <data name="Language" xml:space="preserve"><value>语言</value></data>
+  <data name="{0} queued" xml:space="preserve"><value>{0} 项排队中</value></data>
+  <data name="Regular" xml:space="preserve"><value>常规</value></data>
 </root>

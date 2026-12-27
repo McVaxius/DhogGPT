@@ -412,4 +412,10 @@
   <data name="Light colour 3" xml:space="preserve"><value>조명 색상 3</value></data>
   <data name="Highlight contrast" xml:space="preserve"><value>강조 대비</value></data>
   <data name="Makes controls and selection states more distinct." xml:space="preserve"><value>컨트롤과 선택 상태를 더 쉽게 구분할 수 있게 합니다.</value></data>
+  <data name="More" xml:space="preserve"><value>더 보기</value></data>
+  <data name="Status details" xml:space="preserve"><value>상태 세부 정보</value></data>
+  <data name="Ultra Compact" xml:space="preserve"><value>초소형</value></data>
+  <data name="Language" xml:space="preserve"><value>언어</value></data>
+  <data name="{0} queued" xml:space="preserve"><value>대기 중 {0}개</value></data>
+  <data name="Regular" xml:space="preserve"><value>기본</value></data>
 </root>

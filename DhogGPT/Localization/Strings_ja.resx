@@ -413,5 +413,11 @@
   <data name="Light colour 3" xml:space="preserve"><value>ライトの色 3</value></data>
   <data name="Highlight contrast" xml:space="preserve"><value>ハイライトのコントラスト</value></data>
   <data name="Makes controls and selection states more distinct." xml:space="preserve"><value>コントロールや選択状態をより見分けやすくします。</value></data>
+  <data name="More" xml:space="preserve"><value>その他</value></data>
+  <data name="Status details" xml:space="preserve"><value>ステータスの詳細</value></data>
+  <data name="Ultra Compact" xml:space="preserve"><value>超コンパクト</value></data>
+  <data name="Language" xml:space="preserve"><value>言語</value></data>
+  <data name="{0} queued" xml:space="preserve"><value>待機中: {0} 件</value></data>
+  <data name="Regular" xml:space="preserve"><value>標準</value></data>
 </root>
 

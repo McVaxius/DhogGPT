@@ -1,3 +1,8 @@
+2026-12-26 - 2.0.0.22 - Chat workspace and Ultra Compact
+
+- **Updated Regular view.** Conversation panels sit side by side at wide widths and stack in narrower windows. Secondary controls are grouped under More.
+- **Updated Ultra Compact.** Tabs switch between views, language settings open from a popup, and the composer stays below the conversation.
+
 ## 2026-12-04 - DTR commands (2.0.0.20)
 
 - **Added DTR commands.** Use `/dhoggpt dtron` or `/dhoggpt dtroff` to show or hide this plugin's server info bar entry.

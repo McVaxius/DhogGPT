@@ -412,4 +412,10 @@
   <data name="Light colour 3" xml:space="preserve"><value>Warna cahaya 3</value></data>
   <data name="Highlight contrast" xml:space="preserve"><value>Kontras sorotan</value></data>
   <data name="Makes controls and selection states more distinct." xml:space="preserve"><value>Membuat kontrol dan status pilihan lebih mudah dibedakan.</value></data>
+  <data name="More" xml:space="preserve"><value>Lainnya</value></data>
+  <data name="Status details" xml:space="preserve"><value>Detail status</value></data>
+  <data name="Ultra Compact" xml:space="preserve"><value>Ultra ringkas</value></data>
+  <data name="Language" xml:space="preserve"><value>Bahasa</value></data>
+  <data name="{0} queued" xml:space="preserve"><value>{0} dalam antrean</value></data>
+  <data name="Regular" xml:space="preserve"><value>Biasa</value></data>
 </root>

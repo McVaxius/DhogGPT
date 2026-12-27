@@ -412,4 +412,10 @@
   <data name="Light colour 3" xml:space="preserve"><value>Màu ánh sáng 3</value></data>
   <data name="Highlight contrast" xml:space="preserve"><value>Độ tương phản khi làm nổi bật</value></data>
   <data name="Makes controls and selection states more distinct." xml:space="preserve"><value>Làm cho các thành phần điều khiển và trạng thái chọn dễ phân biệt hơn.</value></data>
+  <data name="More" xml:space="preserve"><value>Thêm</value></data>
+  <data name="Status details" xml:space="preserve"><value>Chi tiết trạng thái</value></data>
+  <data name="Ultra Compact" xml:space="preserve"><value>Siêu gọn</value></data>
+  <data name="Language" xml:space="preserve"><value>Ngôn ngữ</value></data>
+  <data name="{0} queued" xml:space="preserve"><value>{0} đang chờ</value></data>
+  <data name="Regular" xml:space="preserve"><value>Thường</value></data>
 </root>

@@ -1042,4 +1042,10 @@
   <data name="Light colour 3" xml:space="preserve"><value>रोशनी का रंग 3</value></data>
   <data name="Highlight contrast" xml:space="preserve"><value>हाइलाइट का कंट्रास्ट</value></data>
   <data name="Makes controls and selection states more distinct." xml:space="preserve"><value>नियंत्रणों और चयन की स्थितियों को अधिक स्पष्ट बनाता है।</value></data>
+  <data name="More" xml:space="preserve"><value>अधिक</value></data>
+  <data name="Status details" xml:space="preserve"><value>स्थिति का विवरण</value></data>
+  <data name="Ultra Compact" xml:space="preserve"><value>अति संक्षिप्त</value></data>
+  <data name="Language" xml:space="preserve"><value>भाषा</value></data>
+  <data name="{0} queued" xml:space="preserve"><value>{0} कतार में</value></data>
+  <data name="Regular" xml:space="preserve"><value>सामान्य</value></data>
 </root>

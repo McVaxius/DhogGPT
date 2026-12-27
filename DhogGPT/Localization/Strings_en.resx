@@ -412,4 +412,10 @@
   <data name="Light colour 3" xml:space="preserve"><value>Light colour 3</value></data>
   <data name="Highlight contrast" xml:space="preserve"><value>Highlight contrast</value></data>
   <data name="Makes controls and selection states more distinct." xml:space="preserve"><value>Makes controls and selection states more distinct.</value></data>
+  <data name="More" xml:space="preserve"><value>More</value></data>
+  <data name="Status details" xml:space="preserve"><value>Status details</value></data>
+  <data name="Ultra Compact" xml:space="preserve"><value>Ultra Compact</value></data>
+  <data name="Language" xml:space="preserve"><value>Language</value></data>
+  <data name="{0} queued" xml:space="preserve"><value>{0} queued</value></data>
+  <data name="Regular" xml:space="preserve"><value>Regular</value></data>
 </root>

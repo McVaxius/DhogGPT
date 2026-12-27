@@ -413,4 +413,10 @@
   <data name="Light colour 3" xml:space="preserve"><value>Lichtfarbe 3</value></data>
   <data name="Highlight contrast" xml:space="preserve"><value>Kontrast der Hervorhebung</value></data>
   <data name="Makes controls and selection states more distinct." xml:space="preserve"><value>Hebt Bedienelemente und Auswahlzustände deutlicher hervor.</value></data>
+  <data name="More" xml:space="preserve"><value>Mehr</value></data>
+  <data name="Status details" xml:space="preserve"><value>Statusdetails</value></data>
+  <data name="Ultra Compact" xml:space="preserve"><value>Ultrakompakt</value></data>
+  <data name="Language" xml:space="preserve"><value>Sprache</value></data>
+  <data name="{0} queued" xml:space="preserve"><value>{0} in der Warteschlange</value></data>
+  <data name="Regular" xml:space="preserve"><value>Standard</value></data>
 </root>
